@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Money Scale — With Full History</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 24px 16px; }
+  h1 { font-size: 1.5rem; margin-bottom: 4px; }
+  .subtitle { color: #94a3b8; font-size: 0.9rem; margin-bottom: 16px; }
+
+  /* View Tabs */
+  .tabs { display: flex; gap: 6px; margin-bottom: 16px; background: #1e293b; padding: 4px; border-radius: 10px; }
+  .tab { background: transparent; color: #94a3b8; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+  .tab.active { background: #3b82f6; color: white; }
+
+  /* Scale Visual */
+  .scale-stage { position: relative; width: 100%; max-width: 520px; height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; margin-bottom: 16px; }
+  .beam-wrap { position: absolute; top: 65px; width: 85%; transition: transform 0.7s cubic-bezier(0.34, 1.56, 0.64, 1); transform-origin: center center; }
+  .beam { width: 100%; height: 10px; background: #cbd5e1; border-radius: 6px; position: relative; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+  .pan { position: absolute; top: 10px; width: 130px; display: flex; flex-direction: column; align-items: center; transition: transform 0.7s cubic-bezier(0.34, 1.56, 0.64, 1); transform-origin: top center; }
+  .pan.left { left: -15px; }
+  .pan.right { right: -15px; }
+  .string { width: 2px; height: 42px; background: #64748b; }
+  .plate { width: 120px; padding: 10px 6px; border-radius: 8px 8px 18px 18px; text-align: center; font-weight: 700; box-shadow: 0 6px 16px rgba(0,0,0,0.35); }
+  .pan.left .plate { background: #10b981; color: #022c22; }
+  .pan.right .plate { background: #ef4444; color: #450a0a; }
+  .plate span { display: block; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.85; }
+  .pillar { width: 14px; height: 110px; background: #475569; border-radius: 4px 4px 0 0; }
+  .base { width: 140px; height: 16px; background: #334155; border-radius: 8px; }
+  .pivot { position: absolute; top: 58px; width: 24px; height: 24px; background: #f8fafc; border: 4px solid #334155; border-radius: 50%; z-index: 2; }
+
+  .status { font-size: 0.95rem; font-weight: 600; padding: 8px 16px; border-radius: 999px; margin-bottom: 18px; background: #1e293b; text-align: center; }
+  .card { width: 100%; max-width: 520px; background: #1e293b; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 0.95rem; margin-bottom: 10px; color: #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  input, button, textarea { border: none; border-radius: 8px; padding: 10px; font-size: 0.9rem; }
+  input, textarea { background: #0f172a; color: #f8fafc; flex: 1; min-width: 110px; }
+  input[type="date"] { color-scheme: dark; }
+  textarea { width: 100%; resize: vertical; min-height: 58px; margin-bottom: 8px; }
+  button { background: #3b82f6; color: white; font-weight: 600; cursor: pointer; }
+  button:hover { background: #2563eb; }
+  button.credit-btn { background: #10b981; color: #022c22; flex: 1; }
+  button.debit-btn { background: #ef4444; color: #450a0a; flex: 1; }
+  button.sec-btn { background: #334155; color: #e2e8f0; font-size: 0.78rem; padding: 6px 10px; }
+  button.del-btn { background: transparent; color: #94a3b8; padding: 2px 6px; font-size: 0.85rem; }
+  button.del-btn:hover { color: #f87171; }
+
+  .log { max-height: 180px; overflow-y: auto; font-size: 0.85rem; }
+  .log-item { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid #334155; gap: 8px; }
+  .history-item { display: flex; justify-content: space-between; align-items: center; padding: 9px 10px; border-radius: 8px; margin-bottom: 6px; background: #0f172a; cursor: pointer; border: 1px solid transparent; }
+  .history-item:hover { border-color: #3b82f6; }
+  .history-item.selected { border-color: #3b82f6; background: #172554; }
+  .c-text { color: #34d399; font-weight: 600; }
+  .d-text { color: #f87171; font-weight: 600; }
+  .meta { color: #64748b; font-size: 0.75rem; }
+</style>
+</head>
+<body>
+
+  <h1>Money Scale</h1>
+  <p class="subtitle">Income vs. UPI &amp; Credit Card Spending (₹)</p>
+
+  <div class="tabs">
+    <button class="tab active" id="tabDay" onclick="setMode('day')">Selected Day</button>
+    <button class="tab" id="tabWeek" onclick="setMode('week')">Last 7 Days</button>
+    <button class="tab" id="tabAll" onclick="setMode('all')">All Time</button>
+  </div>
+
+  <div class="scale-stage">
+    <div class="pivot"></div>
+    <div class="beam-wrap" id="beam">
+      <div class="beam">
+        <div class="pan left" id="leftPan">
+          <div class="string"></div>
+          <div class="plate">
+            <span>Credited</span>
+            <div id="inTotal">₹0</div>
+          </div>
+        </div>
+        <div class="pan right" id="rightPan">
+          <div class="string"></div>
+          <div class="plate">
+            <span>Spent</span>
+            <div id="outTotal">₹0</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pillar"></div>
+    <div class="base"></div>
+  </div>
+
+  <div class="status" id="statusBadge">Balanced: ₹0 net</div>
+
+  <div class="card">
+    <h2>Quick SMS Auto-Parser (Paste bank/UPI alert)</h2>
+    <textarea id="smsInput" placeholder="Example: Rs.450.00 debited from A/c XX1234 via UPI to Swiggy..."></textarea>
+    <button onclick="parseSMS()" style="width:100%;">Parse &amp; Add to Selected Date</button>
+  </div>
+
+  <div class="card">
+    <h2>
+      <span>Add Entry</span>
+      <input type="date" id="datePicker" style="flex:0; min-width:140px; padding:6px 8px; font-size:0.82rem;" onchange="onDateChange()">
+    </h2>
+    <div class="row">
+      <input type="number" id="amount" placeholder="Amount (₹)" min="1">
+      <input type="text" id="note" placeholder="Note (e.g., Grocery, Salary)">
+    </div>
+    <div class="row">
+      <button class="credit-btn" onclick="addEntry('credit', Number(amount.value), note.value || 'Income')">+ Credited</button>
+      <button class="debit-btn" onclick="addEntry('debit', Number(amount.value), note.value || 'Expense')">− Spent</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>
+      <span id="entriesTitle">Entries</span>
+      <button class="sec-btn" onclick="exportCSV()">Export CSV</button>
+    </h2>
+    <div class="log" id="logList"></div>
+  </div>
+
+  <div class="card">
+    <h2>
+      <span>Daily History</span>
+      <button class="sec-btn" onclick="clearAllHistory()">Clear All</button>
+    </h2>
+    <div class="log" id="historyList"></div>
+  </div>
+
+<script>
+  const todayStr = () => new Date().toISOString().split('T')[0];
+  let entries = JSON.parse(localStorage.getItem('moneyScaleHistory')) || [];
+  let selectedDate = todayStr();
+  let viewMode = 'day'; // 'day' | 'week' | 'all'
+
+  document.getElementById('datePicker').value = selectedDate;
+
+  function save() {
+    localStorage.setItem('moneyScaleHistory', JSON.stringify(entries));
+    render();
+  }
+
+  function setMode(mode) {
+    viewMode = mode;
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    if (mode === 'day') document.getElementById('tabDay').classList.add('active');
+    if (mode === 'week') document.getElementById('tabWeek').classList.add('active');
+    if (mode === 'all') document.getElementById('tabAll').classList.add('active');
+    render();
+  }
+
+  function onDateChange() {
+    selectedDate = document.getElementById('datePicker').value || todayStr();
+    setMode('day');
+  }
+
+  function addEntry(type, amt, note) {
+    if (!amt || amt <= 0) return;
+    entries.unshift({
+      id: Date.now() + Math.random(),
+      date: selectedDate,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      type,
+      amt,
+      note
+    });
+    document.getElementById('amount').value = '';
+    document.getElementById('note').value = '';
+    save();
+  }
+
+  function deleteEntry(id) {
+    entries = entries.filter(e => e.id !== id);
+    save();
+  }
+
+  function parseSMS() {
+    const text = document.getElementById('smsInput').value.trim();
+    if (!text) return;
+    const match = text.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
+    if (!match) { alert('Could not find a ₹ / Rs. amount in that message.'); return; }
+    const amt = parseFloat(match[1].replace(/,/g, ''));
+    const isCredit = /credited|received|deposited/i.test(text);
+    const type = isCredit ? 'credit' : 'debit';
+    addEntry(type, amt, isCredit ? 'SMS Credit' : 'SMS Debit/UPI');
+    document.getElementById('smsInput').value = '';
+  }
+
+  function getFilteredEntries() {
+    if (viewMode === 'day') return entries.filter(e => e.date === selectedDate);
+    if (viewMode === 'week') {
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - 6);
+      const cutoffStr = cutoff.toISOString().split('T')[0];
+      return entries.filter(e => e.date >= cutoffStr);
+    }
+    return entries;
+  }
+
+  function exportCSV() {
+    if (!entries.length) { alert('No history to export yet.'); return; }
+    const rows = [['Date', 'Time', 'Type', 'Amount (INR)', 'Note']];
+    entries.forEach(e => rows.push([e.date, e.time, e.type, e.amt, `"${e.note.replace(/"/g, '""')}"`]));
+    const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `money-scale-history-${todayStr()}.csv`;
+    a.click();
+  }
+
+  function clearAllHistory() {
+    if (confirm('Delete ALL saved history across every date?')) {
+      entries = [];
+      save();
+    }
+  }
+
+  function formatDateLabel(dateStr) {
+    const d = new Date(dateStr + 'T00:00:00');
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function render() {
+    const filtered = getFilteredEntries();
+    const credit = filtered.filter(e => e.type === 'credit').reduce((s, e) => s + e.amt, 0);
+    const debit = filtered.filter(e => e.type === 'debit').reduce((s, e) => s + e.amt, 0);
+
+    document.getElementById('inTotal').textContent = '₹' + credit.toLocaleString('en-IN');
+    document.getElementById('outTotal').textContent = '₹' + debit.toLocaleString('en-IN');
+
+    const maxRef = Math.max(credit, debit, 1);
+    const angle = Math.max(-18, Math.min(18, ((debit - credit) / maxRef) * 18));
+    document.getElementById('beam').style.transform = `rotate(${angle}deg)`;
+    document.getElementById('leftPan').style.transform = `rotate(${-angle}deg)`;
+    document.getElementById('rightPan').style.transform = `rotate(${-angle}deg)`;
+
+    const net = credit - debit;
+    const labelPrefix = viewMode === 'day' ? formatDateLabel(selectedDate) : viewMode === 'week' ? 'Last 7 Days' : 'All Time';
+    const badge = document.getElementById('statusBadge');
+    if (net > 0) {
+      badge.textContent = `${labelPrefix}: +₹${net.toLocaleString('en-IN')} saved`;
+      badge.style.color = '#34d399';
+    } else if (net < 0) {
+      badge.textContent = `${labelPrefix}: −₹${Math.abs(net).toLocaleString('en-IN')} overspent`;
+      badge.style.color = '#f87171';
+    } else {
+      badge.textContent = `${labelPrefix}: Balanced (₹0)`;
+      badge.style.color = '#e2e8f0';
+    }
+
+    // Entries list
+    document.getElementById('entriesTitle').textContent = `Entries (${labelPrefix})`;
+    document.getElementById('logList').innerHTML = filtered.length
+      ? filtered.map(e => `
+        <div class="log-item">
+          <div>
+            <div>${e.note}</div>
+            <div class="meta">${e.date} · ${e.time}</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span class="${e.type === 'credit' ? 'c-text' : 'd-text'}">
+              ${e.type === 'credit' ? '+' : '−'}₹${e.amt.toLocaleString('en-IN')}
+            </span>
+            <button class="del-btn" onclick="deleteEntry(${e.id})" title="Delete">✕</button>
+          </div>
+        </div>
+      `).join('')
+      : '<div class="meta" style="padding:8px 0;">No entries recorded for this view yet.</div>';
+
+    // Grouped daily history
+    const byDate = {};
+    entries.forEach(e => {
+      if (!byDate[e.date]) byDate[e.date] = { credit: 0, debit: 0 };
+      byDate[e.date][e.type] += e.amt;
+    });
+    const dates = Object.keys(byDate).sort((a, b) => b.localeCompare(a));
+    document.getElementById('historyList').innerHTML = dates.length
+      ? dates.map(d => {
+        const dayNet = byDate[d].credit - byDate[d].debit;
+        return `
+          <div class="history-item ${d === selectedDate && viewMode === 'day' ? 'selected' : ''}" onclick="selectedDate='${d}'; document.getElementById('datePicker').value='${d}'; setMode('day');">
+            <div>
+              <div style="font-weight:600; font-size:0.88rem;">${formatDateLabel(d)}</div>
+              <div class="meta">In ₹${byDate[d].credit.toLocaleString('en-IN')} · Out ₹${byDate[d].debit.toLocaleString('en-IN')}</div>
+            </div>
+            <span class="${dayNet >= 0 ? 'c-text' : 'd-text'}">
+              ${dayNet >= 0 ? '+' : '−'}₹${Math.abs(dayNet).toLocaleString('en-IN')}
+            </span>
+          </div>
+        `;
+      }).join('')
+      : '<div class="meta" style="padding:8px 0;">Your daily history will appear here automatically as you log entries.</div>';
+  }
+
+  render();
+</script>
+</body>
+</html>
